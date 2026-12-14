@@ -6,7 +6,7 @@
   --text: #1e2843;
   --muted: #626d84;
   --border: #e4e8f1;
-  --input-border: #8a95ac;
+  --input-border: #7d879b;
   --primary: #465bc8;
   --primary-hover: #3547ab;
   --on-primary: #ffffff;
@@ -310,12 +310,33 @@ p {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 .panel-heading p,
 .progress-panel > p {
   font-size: 14px;
   color: var(--muted);
+}
+#choose-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  text-align: left;
+  font-weight: 600;
+}
+#choose-date svg {
+  flex-shrink: 0;
+}
+#choose-date:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .count-pill {
   background: var(--soft);
@@ -328,12 +349,19 @@ p {
 }
 
 /* Task form, filters and task rows */
+.task-input-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
 #task-form {
   display: flex;
   gap: 10px;
 }
 #task-input,
-#edit-input {
+#edit-input,
+#edit-date {
   min-width: 0;
   padding: 12px;
   background: var(--background);
@@ -397,7 +425,7 @@ p {
   font-weight: 600;
   text-align: left;
 }
-.filter-btn span {
+.filter-btn [aria-hidden] {
   font-size: 18px;
   width: 20px;
   text-align: center;
@@ -405,9 +433,13 @@ p {
 .filter-btn:hover {
   background: var(--background);
 }
-.filter-btn.active {
+.filter-btn[aria-pressed="true"] {
   color: var(--primary);
   background: var(--soft);
+}
+.filter-btn[aria-pressed="true"] .filter-label {
+  text-decoration: underline 2px;
+  text-underline-offset: 4px;
 }
 #task-list {
   display: grid;
@@ -483,6 +515,9 @@ p {
   font-size: 14px;
 }
 .storage-warning {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 14px;
   padding: 10px;
   border-radius: 8px;
@@ -490,8 +525,7 @@ p {
   color: var(--pending-color);
   font-size: 13px;
 }
-
-/* Calendar: a monthly reference, not a task scheduler. */
+/* Calendar: selection, today's date and tasks can all mark the same day. */
 .calendar-panel {
   padding: 18px;
 }
@@ -536,21 +570,85 @@ p {
   font-weight: 600;
 }
 .calendar td {
-  height: 29px;
   padding: 0;
 }
-.calendar td span {
+#calendar-days button[data-date] {
+  position: relative;
   display: grid;
   place-items: center;
-  width: min(28px, 100%);
-  height: 28px;
+  width: min(34px, 100%);
+  aspect-ratio: 1;
   margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+#calendar-days button[data-date]:hover {
+  background: var(--soft);
+}
+#calendar-days button[aria-current="date"] {
+  color: var(--primary);
+  font-weight: 700;
+}
+#calendar-days button[aria-current="date"]::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 2px solid currentColor;
   border-radius: 50%;
 }
-.calendar [aria-current="date"] {
+#calendar-days button[data-date][aria-pressed="true"] {
   background: var(--primary);
   color: var(--on-primary);
   font-weight: 700;
+}
+#calendar-days button.has-tasks::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+}
+#calendar-days button.has-tasks[aria-pressed="true"]::after {
+  border-color: currentColor;
+}
+#calendar-days button:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.calendar-key {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.calendar-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.key-today::before,
+.key-tasks::before {
+  content: "";
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+}
+.key-today::before {
+  width: 8px;
+  height: 8px;
+}
+.key-tasks::before {
+  border-width: 3px;
 }
 .calendar-today {
   width: 100%;
@@ -747,6 +845,12 @@ p {
     font-size: 19px;
   }
 }
+/* Keep the seven day columns wide enough for touch and keyboard focus. */
+@media (max-width: 570px) {
+  .right-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 480px) {
   .dashboard {
     padding: 12px;
@@ -766,7 +870,7 @@ p {
     font-size: 12px;
     gap: 4px;
   }
-  .filter-btn span {
+  .filter-btn [aria-hidden] {
     width: 14px;
   }
   .welcome {
@@ -784,9 +888,6 @@ p {
     align-self: center;
     margin: 8px 0 -8px;
   }
-  .right-sidebar {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .stat-card {
     flex-direction: column;
     align-items: flex-start;
@@ -798,6 +899,18 @@ p {
   }
   .panel {
     padding: 18px;
+  }
+  .panel-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .panel-heading > div {
+    display: contents;
+  }
+  .panel-heading p {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
   #task-form {
     flex-direction: column;
@@ -812,6 +925,25 @@ p {
   .edit-btn,
   .delete-btn {
     min-height: 40px;
+  }
+}
+@media (pointer: coarse) {
+  #calendar-days button[data-date] {
+    width: min(40px, 100%);
+  }
+  .calendar-controls button {
+    width: 40px;
+    height: 40px;
+  }
+}
+@media (forced-colors: active) {
+  #calendar-days button[data-date][aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  #calendar-days button:focus-visible {
+    outline-color: CanvasText;
   }
 }
 @media (prefers-reduced-motion: reduce) {
