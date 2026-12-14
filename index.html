@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daymark | Personal Productivity</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+</head>
+<body>
+    <div class="dashboard">
+        <aside class="sidebar" aria-label="Workspace sidebar">
+            <header class="topbar">
+                <a class="brand" href="index.html" aria-label="Daymark home">
+                    <span class="brand-icon" aria-hidden="true">✓</span>
+                    daymark<span class="brand-dot">.</span>
+                </a>
+            </header>
+            <nav class="sidebar-nav" aria-label="Task views">
+                <h2>My workspace</h2>
+                <div class="filters" role="group" aria-label="Filter tasks">
+                    <button type="button" class="filter-btn active" data-filter="all" aria-pressed="true"><span aria-hidden="true">≡</span> All tasks</button>
+                    <button type="button" class="filter-btn" data-filter="pending" aria-pressed="false"><span aria-hidden="true">◷</span> Pending</button>
+                    <button type="button" class="filter-btn" data-filter="completed" aria-pressed="false"><span aria-hidden="true">✓</span> Completed</button>
+                </div>
+            </nav>
+            <button id="theme-toggle" class="theme-toggle" type="button">
+                <span id="theme-icon" aria-hidden="true">☾</span>
+                <span id="theme-text">Dark mode</span>
+            </button>
+        </aside>
+        <main class="main-workspace">
+            <section class="welcome" aria-labelledby="greeting">
+                <div class="welcome-copy">
+                    <p id="today-date" class="eyebrow">Your personal workspace</p>
+                    <h1 id="greeting">Welcome!</h1>
+                    <p>Make room for what matters. A little progress every day goes a long way.</p>
+                    <a class="hero-link" href="#task-input">Plan your day <span aria-hidden="true">↘</span></a>
+                </div>
+                <img id="hero-art-image" class="hero-art" src="assets/productivity-light.webp" alt="" width="680" height="460">
+            </section>
+            <section class="panel" aria-labelledby="tasks-heading">
+                <div class="panel-heading">
+                    <div><h2 id="tasks-heading">My tasks</h2><p>One thing at a time.</p></div>
+                    <span id="task-count" class="count-pill">0 tasks</span>
+                </div>
+                <form id="task-form">
+                    <input id="task-input" type="text" placeholder="What needs to get done?" aria-label="New task" maxlength="200" required>
+                    <button type="submit" class="add-btn">＋ Add task</button>
+                </form>
+                <ul id="task-list"></ul>
+                <p id="empty-message" class="empty-message">No tasks yet. Add something to get started!</p>
+                <p id="task-status" class="sr-only" role="status"></p>
+                <p id="storage-warning" class="storage-warning" role="status" hidden>Changes may not be saved in this browser. Keep this page open to retain your tasks.</p>
+            </section>
+            <footer class="footer">Daymark · Make today count.</footer>
+        </main>
+        <aside class="right-sidebar" aria-label="Calendar and task overview">
+            <section class="panel calendar-panel" aria-labelledby="calendar-heading">
+                <div class="calendar-heading">
+                    <h2 id="calendar-heading" aria-live="polite">Calendar</h2>
+                    <div class="calendar-controls">
+                        <button type="button" id="prev-month" aria-label="Previous month">‹</button>
+                        <button type="button" id="next-month" aria-label="Next month">›</button>
+                    </div>
+                </div>
+                <table class="calendar" aria-labelledby="calendar-heading">
+                    <thead><tr><th scope="col" abbr="Sunday">Su</th><th scope="col" abbr="Monday">Mo</th><th scope="col" abbr="Tuesday">Tu</th><th scope="col" abbr="Wednesday">We</th><th scope="col" abbr="Thursday">Th</th><th scope="col" abbr="Friday">Fr</th><th scope="col" abbr="Saturday">Sa</th></tr></thead>
+                    <tbody id="calendar-days"></tbody>
+                </table>
+                <button type="button" id="calendar-today" class="calendar-today">Back to today</button>
+            </section>
+            <section class="stats" aria-label="Task overview">
+                <article class="stat-card">
+                    <span class="stat-icon total-icon" aria-hidden="true">≡</span>
+                    <div><p>Total tasks</p><strong id="total-count">0</strong></div>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-icon pending-icon" aria-hidden="true">◷</span>
+                    <div><p>Pending</p><strong id="pending-count">0</strong></div>
+                </article>
+                <article class="stat-card">
+                    <span class="stat-icon completed-icon" aria-hidden="true">✓</span>
+                    <div><p>Completed</p><strong id="completed-count">0</strong></div>
+                </article>
+            </section>
+            <section class="panel progress-panel" aria-labelledby="progress-heading">
+                <h2 id="progress-heading">Your progress</h2>
+                <p>Small wins add up.</p>
+                <div class="progress-ring" id="progress-ring" role="progressbar" aria-label="Task completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div class="ring-center"><strong id="progress-percent">0%</strong><span>completed</span></div>
+                </div>
+                <p id="progress-message">Ready when you are.</p>
+                <div class="tip"><span aria-hidden="true">✦</span><p><strong>Daily reminder</strong><br>Progress, not perfection.</p></div>
+            </section>
+        </aside>
+    </div>
+
+    <dialog id="edit-dialog" class="task-dialog" aria-labelledby="edit-heading">
+        <form id="edit-form">
+            <h2 id="edit-heading">Edit task</h2>
+            <label for="edit-input">Task description</label>
+            <input id="edit-input" type="text" maxlength="200" required autofocus>
+            <div class="dialog-actions">
+                <button type="button" class="secondary-btn" id="cancel-edit">Cancel</button>
+                <button type="submit" class="add-btn">Save changes</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="delete-dialog" class="task-dialog" aria-labelledby="delete-heading" aria-describedby="delete-description">
+        <form id="delete-form">
+            <h2 id="delete-heading">Delete task?</h2>
+            <p id="delete-description">This action cannot be undone.</p>
+            <p id="delete-task-name" class="delete-task-name"></p>
+            <div class="dialog-actions">
+                <button type="button" class="secondary-btn" id="cancel-delete" autofocus>Cancel</button>
+                <button type="submit" class="danger-btn">Delete task</button>
+            </div>
+        </form>
+    </dialog>
+</body>
+</html>
