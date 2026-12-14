@@ -1,246 +1,203 @@
-// DOM references and application state.
-const taskForm = document.getElementById('task-form');
+// The list holds every day. The selected date and filter decide which rows to show.
 const taskInput = document.getElementById('task-input');
 const taskList = document.getElementById('task-list');
-const filterButtons = document.querySelectorAll('.filter-btn');
-const themeToggle = document.getElementById('theme-toggle');
-const heroArtImage = document.getElementById('hero-art-image');
+const filters = document.querySelectorAll('.filter-btn');
 const editDialog = document.getElementById('edit-dialog');
-const deleteDialog = document.getElementById('delete-dialog');
 const editInput = document.getElementById('edit-input');
-const storageWarning = document.getElementById('storage-warning');
-const taskStorageKey = 'daymark-tasks';
-const themeStorageKey = 'daymark-theme';
-const themeImages = {
-    light: 'assets/productivity-light.webp',
-    dark: 'assets/productivity-dark.webp'
-};
+const editDate = document.getElementById('edit-date');
+const deleteDialog = document.getElementById('delete-dialog');
+const calendar = document.getElementById('calendar-days');
+const warning = document.getElementById('storage-warning');
 
 let tasks = [];
-let currentFilter = 'all';
-let nextId = 1;
-let editingId = null;
-let deletingId = null;
+let today = dateKey(new Date());
+let selectedDate = today;
+let month = firstOfMonth(today);
+let filter = 'all';
+let selectedTask;
+let canSave = true;
 
-// Restore valid, unique tasks from LocalStorage.
+// Use local dates in the same YYYY-MM-DD format as the date input.
+function dateKey(date) {
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    return String(date.getFullYear()).padStart(4, '0') + '-' + mm + '-' + dd;
+}
+
+function firstOfMonth(key) {
+    return new Date(key.slice(0, 7) + '-01T12:00:00');
+}
+
 function loadTasks() {
     try {
-        const saved = JSON.parse(localStorage.getItem(taskStorageKey) || '[]');
-        if (!Array.isArray(saved)) return;
-        const seenIds = new Set();
-        tasks = saved.filter(function (task) {
-            if (!task || !Number.isSafeInteger(task.id) || task.id < 1 ||
-                task.id >= Number.MAX_SAFE_INTEGER || seenIds.has(task.id) ||
-                typeof task.text !== 'string' || !task.text.trim() ||
-                task.text.length > 200 || typeof task.completed !== 'boolean') return false;
-            seenIds.add(task.id);
-            return true;
-        });
-        nextId = tasks.reduce((max, task) => Math.max(max, task.id), 0) + 1;
-        if (nextId >= Number.MAX_SAFE_INTEGER) {
-            tasks.forEach((task, index) => { task.id = index + 1; });
-            nextId = tasks.length + 1;
+        const raw = localStorage.getItem('daymark-tasks');
+        if (raw === null) return;
+        const saved = JSON.parse(raw);
+        if (!Array.isArray(saved)) throw new Error('Invalid list');
+        let needsDates = false;
+        for (const task of saved) {
+            if (!Number.isSafeInteger(task.id) || typeof task.text !== 'string' || typeof task.completed !== 'boolean') {
+                throw new Error('Invalid task');
+            }
+            if (task.date === undefined) {
+                task.date = today;
+                needsDates = true;
+            }
+            if (dateKey(new Date(task.date + 'T12:00:00')) !== task.date) {
+                throw new Error('Invalid date');
+            }
         }
-    } catch (error) {
-        storageWarning.hidden = false;
-        console.warn('Could not load saved tasks.', error);
+        tasks = saved;
+        if (needsDates) {
+            localStorage.setItem('daymark-tasks-backup', raw);
+            saveTasks();
+        }
+    } catch {
+        // Leave unreadable data alone so a new task cannot overwrite it.
+        canSave = false;
+        warning.hidden = false;
     }
 }
 
 function saveTasks() {
+    if (!canSave) return;
     try {
-        localStorage.setItem(taskStorageKey, JSON.stringify(tasks));
-        storageWarning.hidden = true;
-    } catch (error) {
-        storageWarning.hidden = false;
-        console.warn('Tasks could not be saved.', error);
+        localStorage.setItem('daymark-tasks', JSON.stringify(tasks));
+        warning.hidden = true;
+    } catch {
+        warning.hidden = false;
     }
 }
 
-function announce(message) {
-    document.getElementById('task-status').textContent = message;
+// Every task change follows the same two steps.
+function saveAndDisplay(message) {
+    saveTasks();
+    displayDay(message);
 }
 
-// Display the date and greeting using the browser's local time.
-function updateGreeting() {
-    const now = new Date();
-    const hour = now.getHours();
-    let greeting = 'Good evening!';
-    if (hour < 12) greeting = 'Good morning!';
-    else if (hour < 18) greeting = 'Good afternoon!';
-    document.getElementById('greeting').textContent = greeting;
-    document.getElementById('today-date').textContent = now.toLocaleDateString('en-US', {
-        weekday: 'long', month: 'long', day: 'numeric'
-    });
-}
-
-// Apply the selected filter and synchronize the filter buttons.
-function setFilter(filter) {
-    currentFilter = filter;
-    filterButtons.forEach(function (button) {
-        const active = button.dataset.filter === filter;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-pressed', String(active));
-    });
-    renderTasks();
-}
-
-filterButtons.forEach(function (button) {
-    button.addEventListener('click', function () {
-        setFilter(button.dataset.filter);
-    });
-});
-
-// Reject whitespace-only task descriptions.
-function validateTaskInput(input) {
+function description(input) {
     const text = input.value.trim();
     input.setCustomValidity(text ? '' : 'Please enter a task description.');
     if (!text) input.reportValidity();
     return text;
 }
 
-[taskInput, editInput].forEach(function (input) {
-    input.addEventListener('input', function () { input.setCustomValidity(''); });
-});
+taskInput.oninput = () => taskInput.setCustomValidity('');
+editInput.oninput = () => editInput.setCustomValidity('');
 
-taskForm.addEventListener('submit', function (event) {
+document.getElementById('task-form').onsubmit = event => {
     event.preventDefault();
-    const text = validateTaskInput(taskInput);
+    const text = description(taskInput);
     if (!text) return;
-    tasks.push({ id: nextId++, text: text, completed: false });
+    let id = Date.now();
+    while (tasks.some(task => task.id === id)) id++;
+    tasks.push({ id, text, completed: false, date: selectedDate });
+    if (filter === 'completed') filter = 'pending';
     taskInput.value = '';
-    saveTasks();
-    // A new task is pending, so switch away from Completed if necessary.
-    setFilter(currentFilter === 'completed' ? 'pending' : currentFilter);
-    announce('Task added.');
+    saveAndDisplay('Task added.');
     taskInput.focus();
-});
+};
 
-// Create a single task row with its controls.
-function createTaskItem(task) {
-    const item = document.createElement('li');
-    item.className = 'task-item';
-    item.dataset.id = String(task.id);
-    item.classList.toggle('completed', task.completed);
-
-    const label = document.createElement('label');
-    label.className = 'task-label';
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
+// Copy the HTML template and connect its controls to this specific task.
+function createRow(task) {
+    const row = document.getElementById('task-row').content.firstElementChild.cloneNode(true);
+    const checkbox = row.querySelector('input');
+    const edit = row.querySelector('.edit-btn');
+    const remove = row.querySelector('.delete-btn');
+    row.dataset.id = task.id;
+    row.querySelector('.task-text').textContent = task.text;
+    row.classList.toggle('completed', task.completed);
     checkbox.checked = task.completed;
-    const text = document.createElement('span');
-    text.className = 'task-text';
-    text.textContent = task.text;
-    label.append(checkbox, text);
-
-    const actions = document.createElement('div');
-    actions.className = 'task-actions';
-    const editButton = document.createElement('button');
-    editButton.type = 'button';
-    editButton.className = 'edit-btn';
-    editButton.textContent = '✎';
-    editButton.title = 'Edit task';
-    editButton.setAttribute('aria-label', 'Edit ' + task.text);
-    const deleteButton = document.createElement('button');
-    deleteButton.type = 'button';
-    deleteButton.className = 'delete-btn';
-    deleteButton.textContent = '×';
-    deleteButton.title = 'Delete task';
-    deleteButton.setAttribute('aria-label', 'Delete ' + task.text);
-
-    checkbox.addEventListener('change', function () {
+    checkbox.onchange = () => {
         task.completed = checkbox.checked;
-        saveTasks();
-        if (currentFilter === 'all') {
-            item.classList.toggle('completed', task.completed);
-            updateStats();
-        } else {
-            renderTasks();
-            document.querySelector('.filter-btn.active').focus();
-        }
-        announce(task.completed ? 'Task completed.' : 'Task marked pending.');
-    });
-    editButton.addEventListener('click', function () { openEditDialog(task); });
-    deleteButton.addEventListener('click', function () { openDeleteDialog(task); });
-    actions.append(editButton, deleteButton);
-    item.append(label, actions);
-    return item;
+        saveAndDisplay(task.completed ? 'Task completed.' : 'Task marked pending.');
+        const sameBox = taskList.querySelector(`[data-id="${task.id}"] input`);
+        (sameBox || taskInput).focus();
+    };
+
+    edit.setAttribute('aria-label', 'Edit ' + task.text);
+    edit.onclick = () => {
+        selectedTask = task;
+        editInput.value = task.text;
+        editInput.setCustomValidity('');
+        editDate.value = task.date;
+        editDialog.showModal();
+        editInput.select();
+    };
+    remove.setAttribute('aria-label', 'Delete ' + task.text);
+    remove.onclick = () => {
+        selectedTask = task;
+        document.getElementById('delete-task-name').textContent = task.text;
+        deleteDialog.showModal();
+    };
+    return row;
 }
 
-// Render the tasks that match the current filter.
-function renderTasks() {
-    const visibleTasks = tasks.filter(function (task) {
-        if (currentFilter === 'completed') return task.completed;
-        if (currentFilter === 'pending') return !task.completed;
-        return true;
-    });
-    taskList.replaceChildren();
-    visibleTasks.forEach(task => taskList.appendChild(createTaskItem(task)));
-
-    const emptyMessage = document.getElementById('empty-message');
-    emptyMessage.hidden = visibleTasks.length > 0;
-    emptyMessage.textContent = tasks.length === 0
-        ? 'No tasks yet. Add something to get started!'
-        : 'No tasks match this filter.';
-    updateStats();
-}
-
-// Edit an existing task using a native dialog.
-function openEditDialog(task) {
-    editingId = task.id;
-    editInput.setCustomValidity('');
-    editInput.value = task.text;
-    editDialog.showModal();
-    editInput.select();
-}
-
-document.getElementById('edit-form').addEventListener('submit', function (event) {
+document.getElementById('edit-form').onsubmit = event => {
     event.preventDefault();
-    const text = validateTaskInput(editInput);
+    const text = description(editInput);
     if (!text) return;
-    const task = tasks.find(entry => entry.id === editingId);
-    if (!task) { editDialog.close(); return; }
-    task.text = text;
-    saveTasks();
+    selectedTask.text = text;
+    selectedTask.date = editDate.value;
     editDialog.close();
-    renderTasks();
-    taskList.querySelector(`[data-id="${task.id}"] .edit-btn`)?.focus();
-    announce('Task updated.');
-});
-document.getElementById('cancel-edit').addEventListener('click', () => editDialog.close());
-editDialog.addEventListener('close', function () {
-    editingId = null;
-    editInput.setCustomValidity('');
-});
-
-// Ask for confirmation before removing a task.
-function openDeleteDialog(task) {
-    deletingId = task.id;
-    document.getElementById('delete-task-name').textContent = task.text;
-    deleteDialog.showModal();
-}
-document.getElementById('delete-form').addEventListener('submit', function (event) {
-    event.preventDefault();
-    tasks = tasks.filter(entry => entry.id !== deletingId);
     saveTasks();
-    deleteDialog.close();
-    renderTasks();
-    taskInput.focus();
-    announce('Task deleted.');
-});
-document.getElementById('cancel-delete').addEventListener('click', () => deleteDialog.close());
-deleteDialog.addEventListener('close', function () { deletingId = null; });
+    selectDay(selectedTask.date, 'Task updated.');
+    taskList.querySelector(`[data-id="${selectedTask.id}"] .edit-btn`).focus();
+};
 
-// Calculate statistics from all tasks, not only visible tasks.
-function updateStats() {
-    const total = tasks.length;
-    const completed = tasks.filter(task => task.completed).length;
+document.getElementById('delete-form').onsubmit = event => {
+    event.preventDefault();
+    tasks = tasks.filter(task => task !== selectedTask);
+    deleteDialog.close();
+    saveAndDisplay('Task deleted.');
+    taskInput.focus();
+};
+document.getElementById('cancel-edit').onclick = () => editDialog.close();
+document.getElementById('cancel-delete').onclick = () => deleteDialog.close();
+
+for (const button of filters) {
+    button.onclick = () => {
+        filter = button.dataset.filter;
+        displayDay('Filter changed.');
+    };
+}
+
+function displayDay(message) {
+    const daily = tasks.filter(task => task.date === selectedDate);
+    let visible = daily;
+    if (filter === 'pending') visible = daily.filter(task => !task.completed);
+    if (filter === 'completed') visible = daily.filter(task => task.completed);
+
+    for (const button of filters) {
+        button.setAttribute('aria-pressed', button.dataset.filter === filter);
+    }
+    const label = new Date(selectedDate + 'T12:00:00').toLocaleDateString('en-US', { dateStyle: 'full' });
+    document.getElementById('selected-date').textContent = label;
+    document.getElementById('progress-date').textContent = label;
+    taskList.replaceChildren();
+    for (const task of visible) taskList.append(createRow(task));
+
+    const empty = document.getElementById('empty-message');
+    empty.hidden = visible.length > 0;
+    empty.textContent = daily.length ? 'No tasks match this filter.' : 'No tasks for this day. Add one to get started!';
+    const total = daily.length + (daily.length === 1 ? ' task' : ' tasks');
+    const count = filter === 'all' ? total : visible.length + ' of ' + total;
+    document.getElementById('task-count').textContent = count;
+    document.getElementById('task-status').textContent = `${message} ${label}. Showing ${filter}, ${count}.`;
+    updateStats(daily);
+    drawCalendar();
+}
+
+// Count the full day, even when the list is filtered.
+function updateStats(daily) {
+    const total = daily.length;
+    const completed = daily.filter(task => task.completed).length;
     const pending = total - completed;
-    const percentage = total === 0 ? 0 : Math.round(completed / total * 100);
+    let percentage = total ? Math.round(completed / total * 100) : 0;
+    if (pending && percentage === 100) percentage = 99;
     document.getElementById('total-count').textContent = total;
     document.getElementById('pending-count').textContent = pending;
     document.getElementById('completed-count').textContent = completed;
-    document.getElementById('task-count').textContent = total + (total === 1 ? ' task' : ' tasks');
     document.getElementById('progress-percent').textContent = percentage + '%';
     const ring = document.getElementById('progress-ring');
     ring.style.setProperty('--progress', percentage + '%');
@@ -250,85 +207,113 @@ function updateStats() {
         : completed === total ? 'All done. Nice work!' : `${completed} of ${total} tasks completed`;
 }
 
-// Apply a theme, update the action label and switch the banner image.
-// Only save the theme on user interaction.
+// Browsing months only changes the calendar. Selecting a date changes the list.
+function selectDay(key, message) {
+    selectedDate = key;
+    month = firstOfMonth(key);
+    filter = 'all';
+    displayDay(message);
+}
+
+function drawCalendar() {
+    const heading = month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    document.getElementById('calendar-heading').textContent = heading;
+    calendar.replaceChildren();
+    let row = calendar.insertRow();
+    for (let i = 0; i < month.getDay(); i++) row.insertCell();
+
+    const date = new Date(month);
+    while (date.getMonth() === month.getMonth()) {
+        if (row.cells.length === 7) row = calendar.insertRow();
+        const key = dateKey(date);
+        const button = document.createElement('button');
+        const hasTasks = tasks.some(task => task.date === key);
+        button.dataset.date = key;
+        button.textContent = date.getDate();
+        button.classList.toggle('has-tasks', hasTasks);
+        button.setAttribute('aria-label', date.toDateString() + (hasTasks ? ', has tasks' : ''));
+        button.setAttribute('aria-pressed', key === selectedDate);
+        if (key === today) button.setAttribute('aria-current', 'date');
+        button.tabIndex = key === selectedDate ? 0 : -1;
+        button.onclick = () => {
+            selectDay(key, 'Date selected.');
+            taskInput.focus();
+        };
+        row.insertCell().append(button);
+        date.setDate(date.getDate() + 1);
+    }
+    if (!calendar.querySelector('[tabindex="0"]')) calendar.querySelector('button').tabIndex = 0;
+}
+
+calendar.onkeydown = event => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (!step[event.key]) return;
+    event.preventDefault();
+    const date = new Date(event.target.dataset.date + 'T12:00:00');
+    date.setDate(date.getDate() + step[event.key]);
+    month = new Date(date);
+    month.setDate(1);
+    drawCalendar();
+    calendar.querySelector(`[data-date="${dateKey(date)}"]`).focus();
+};
+
+function changeMonth(offset) {
+    month.setMonth(month.getMonth() + offset);
+    drawCalendar();
+}
+document.getElementById('prev-month').onclick = () => changeMonth(-1);
+document.getElementById('next-month').onclick = () => changeMonth(1);
+document.getElementById('choose-date').onclick = () => {
+    month = firstOfMonth(selectedDate);
+    drawCalendar();
+    calendar.querySelector('[aria-pressed="true"]').focus();
+};
+document.getElementById('calendar-today').onclick = () => {
+    updateClock();
+    selectDay(today, 'Back to today.');
+    taskInput.focus();
+};
+
+function updateClock() {
+    const now = new Date();
+    const hour = now.getHours();
+    let greeting = 'Good evening!';
+    if (hour < 12) greeting = 'Good morning!';
+    else if (hour < 18) greeting = 'Good afternoon!';
+    document.getElementById('greeting').textContent = greeting;
+    document.getElementById('today-date').textContent = now.toDateString();
+    if (today !== dateKey(now)) {
+        const followingToday = selectedDate === today;
+        today = dateKey(now);
+        if (followingToday) selectDay(today, 'New day.');
+        else drawCalendar();
+    }
+}
+
 function setTheme(dark) {
     document.body.classList.toggle('dark', dark);
     document.getElementById('theme-icon').textContent = dark ? '☀' : '☾';
     document.getElementById('theme-text').textContent = dark ? 'Light mode' : 'Dark mode';
-    heroArtImage.src = dark ? themeImages.dark : themeImages.light;
+    document.getElementById('hero-art-image').src = dark ? 'assets/productivity-dark.webp' : 'assets/productivity-light.webp';
 }
-function loadTheme() {
-    try {
-        setTheme(localStorage.getItem(themeStorageKey) === 'dark');
-    } catch (error) {
-        setTheme(false);
-    }
-}
-themeToggle.addEventListener('click', function () {
+
+document.getElementById('theme-toggle').onclick = () => {
     const dark = !document.body.classList.contains('dark');
     setTheme(dark);
     try {
-        localStorage.setItem(themeStorageKey, dark ? 'dark' : 'light');
-    } catch (error) {
-        console.warn('Theme preference could not be saved.', error);
+        localStorage.setItem('daymark-theme', dark ? 'dark' : 'light');
+    } catch {
+        document.getElementById('task-status').textContent = 'Theme preference could not be saved.';
     }
-});
+};
 
-// Browse months independently of the task list.
-const calendarHeading = document.getElementById('calendar-heading');
-const calendarDays = document.getElementById('calendar-days');
-let calendarMonth = new Date();
-calendarMonth.setDate(1);
-
-function renderCalendar() {
-    const year = calendarMonth.getFullYear();
-    const month = calendarMonth.getMonth();
-    const today = new Date();
-    const firstDay = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const weeks = Math.ceil((firstDay + daysInMonth) / 7);
-
-    calendarHeading.textContent = calendarMonth.toLocaleDateString('en-US', {
-        month: 'long', year: 'numeric'
-    });
-    calendarDays.replaceChildren();
-
-    for (let week = 0; week < weeks; week++) {
-        const row = document.createElement('tr');
-        for (let weekday = 0; weekday < 7; weekday++) {
-            const cell = document.createElement('td');
-            const day = week * 7 + weekday - firstDay + 1;
-            if (day >= 1 && day <= daysInMonth) {
-                const date = document.createElement('span');
-                date.textContent = day;
-                if (year === today.getFullYear() && month === today.getMonth() && day === today.getDate()) {
-                    date.setAttribute('aria-current', 'date');
-                }
-                cell.appendChild(date);
-            }
-            row.appendChild(cell);
-        }
-        calendarDays.appendChild(row);
-    }
+try {
+    setTheme(localStorage.getItem('daymark-theme') === 'dark');
+} catch {
+    setTheme(false);
 }
-
-function changeMonth(offset) {
-    calendarMonth.setMonth(calendarMonth.getMonth() + offset);
-    renderCalendar();
-}
-
-document.getElementById('prev-month').addEventListener('click', () => changeMonth(-1));
-document.getElementById('next-month').addEventListener('click', () => changeMonth(1));
-document.getElementById('calendar-today').addEventListener('click', function () {
-    calendarMonth = new Date();
-    calendarMonth.setDate(1);
-    renderCalendar();
-});
-
-// Initialize the dashboard.
 loadTasks();
-loadTheme();
-updateGreeting();
-renderCalendar();
-renderTasks();
+updateClock();
+displayDay('Ready.');
+setInterval(updateClock, 60000);
+document.addEventListener('visibilitychange', updateClock);
